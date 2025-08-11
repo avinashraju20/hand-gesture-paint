@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Hand Gesture Paint</title>
+  <style>
+    body {
+      margin: 0;
+      background: #222;
+      color: white;
+      font-family: sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    #controls {
+      margin: 10px;
+    }
+    #canvas {
+      border: 1px solid #444;
+      background: white;
+    }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-core"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-converter"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-webgl"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/handpose"></script>
+</head>
+<body>
+  <h1>Hand Gesture Paint</h1>
+  <div id="controls">
+    <label>Brush Size: 
+      <input type="range" id="brushSize" min="1" max="30" value="5">
+    </label>
+    <label>Color:
+      <input type="color" id="brushColor" value="#ff0000">
+    </label>
+    <button id="clearBtn">Clear</button>
+  </div>
+  <video id="video" autoplay playsinline style="display:none;"></video>
+  <canvas id="canvas" width="800" height="600"></canvas>
+
+  <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    const brushSizeEl = document.getElementById('brushSize');
+    const brushColorEl = document.getElementById('brushColor');
+    const clearBtn = document.getElementById('clearBtn');
+
+    let prevX = null;
+    let prevY = null;
+
+    clearBtn.addEventListener('click', () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    });
+
+    async function setupCamera() {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      video.srcObject = stream;
+      return new Promise(resolve => {
+        video.onloadedmetadata = () => resolve(video);
+      });
+    }
+
+    function distance(a, b) {
+      return Math.sqrt((a[0] - b[0])**2 + (a[1] - b[1])**2);
+    }
+
+    async function main() {
+      await setupCamera();
+      video.play();
+
+      const model = await handpose.load();
+      console.log('Handpose model loaded');
+
+      async function render() {
+        const predictions = await model.estimateHands(video);
+        if (predictions.length > 0) {
+          const landmarks = predictions[0].landmarks;
+          const indexTip = landmarks[8];
+          const thumbTip = landmarks[4];
+
+          // Pinch detection
+          if (distance(indexTip, thumbTip) < 40) {
+            const x = indexTip[0];
+            const y = indexTip[1];
+
+            if (prevX !== null && prevY !== null) {
+              ctx.strokeStyle = brushColorEl.value;
+              ctx.lineWidth = brushSizeEl.value;
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.moveTo(prevX, prevY);
+              ctx.lineTo(x, y);
+              ctx.stroke();
+            }
+            prevX = x;
+            prevY = y;
+          } else {
+            prevX = null;
+            prevY = null;
+          }
+        } else {
+          prevX = null;
+          prevY = null;
+        }
+        requestAnimationFrame(render);
+      }
+      render();
+    }
+
+    main();
+  </script>
+</body>
+</html>
